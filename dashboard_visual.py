@@ -108,7 +108,7 @@ def get_team_queue_details(team_id):
                 
         # Varre as próximas páginas para garantir que nenhum ticket da fila fique de fora
         pages = data.get('pages', {})
-        cursor = pages.get('next', {}).get('starting_after')
+        cursor = (pages.get('next') or {}).get('starting_after')
         
         limite_paginas = 0 # Prevenção de segurança
         while cursor and limite_paginas < 5:
@@ -123,7 +123,7 @@ def get_team_queue_details(team_id):
                     detalhes_fila.append({'id': conv['id']})
                     
             pages = data_page.get('pages', {})
-            cursor = pages.get('next', {}).get('starting_after')
+            cursor = (pages.get('next') or {}).get('starting_after')
             limite_paginas += 1
             
     return detalhes_fila
@@ -357,16 +357,18 @@ def atualizar_painel():
             pass 
 
     if msg_alerta and (agora - ultimo_envio_geral > TEMPO_RESFRIAMENTO):
-        try:
-            with open(ARQUIVO_CONTROLE, "w") as f:
-                json.dump({"timestamp": agora}, f)
-        except Exception as e:
-            print(f"Erro ao salvar arquivo de controle: {e}")
-
         texto_final = "*🚨 Alerta Monitor Suporte*\n" + "\n".join(msg_alerta)
-        send_slack_alert(texto_final)
-            
-        st.toast("🔔 Alerta enviado para o Slack!", icon="📨")
+
+        if send_slack_alert(texto_final):
+            # Só começa o intervalo de 10 min se o Slack realmente recebeu
+            try:
+                with open(ARQUIVO_CONTROLE, "w") as f:
+                    json.dump({"timestamp": agora}, f)
+            except Exception as e:
+                print(f"Erro ao salvar arquivo de controle: {e}")
+            st.toast("🔔 Alerta enviado para o Slack!", icon="📨")
+        else:
+            st.toast("⚠️ Não consegui enviar o alerta ao Slack (veja os logs do app).", icon="⚠️")
 
     # --- NOVO: Mudamos para 6 colunas para caber a nova métrica ---
     c1, c2, c3, c4, c5, c6 = st.columns(6) 
@@ -459,7 +461,9 @@ def atualizar_painel():
                             
                             for c in calls_sorted:
                                 hora = datetime.fromtimestamp(c['started_at'], tz=FUSO_BR).strftime('%H:%M')
-                                st.markdown(f"🎧 **{hora}** - [Ouvir Ligação]({c['link']})")
+                                st.markdown(f"🎧 **{hora}** · {c.get('number', '')} · [Baixar]({c['link']})")
+                                # Link em caixa de código: tem botão de copiar, para colar na abertura de chamados
+                                st.code(c['link'], language=None, wrap_lines=True)
                                 
                         if not tickets and not calls_agente:
                             st.caption("Sem atividades no período.")
@@ -478,9 +482,10 @@ def atualizar_painel():
             if adm_id:
                 nome_agente = admins.get(str(adm_id), {}).get('name', 'Desconhecido')
             
-            subject = conv.get('source', {}).get('subject', '')
+            source = conv.get('source') or {}   # o Intercom pode mandar source: null
+            subject = source.get('subject') or ''
             if not subject:
-                body = conv.get('source', {}).get('body', '')
+                body = source.get('body') or ''
                 clean_body = re.sub(r'<[^>]+>', ' ', body).strip()
                 if not clean_body and ('<img' in body or '<figure' in body):
                     subject = "📷 [Imagem/Anexo]"
@@ -530,7 +535,6 @@ def atualizar_painel():
         """)
 
 atualizar_painel()
-
 
 
 
