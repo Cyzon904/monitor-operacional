@@ -461,9 +461,12 @@ def atualizar_painel():
                             
                             for c in calls_sorted:
                                 hora = datetime.fromtimestamp(c['started_at'], tz=FUSO_BR).strftime('%H:%M')
-                                st.markdown(f"🎧 **{hora}** · {c.get('number', '')} · [Baixar]({c['link']})")
-                                # Link em caixa de código: tem botão de copiar, para colar na abertura de chamados
-                                st.code(c['link'], language=None, wrap_lines=True)
+                                col_info, col_link = st.columns([3, 2])
+                                col_info.markdown(f"🎧 **{hora}** · {c.get('number', '')}")
+                                # Link escondido num botão: ao abrir, a caixa tem o ícone de copiar
+                                with col_link.popover("🔗 Link"):
+                                    st.code(c['link'], language=None, wrap_lines=False)
+                                    st.markdown(f"[⬇️ Baixar]({c['link']})")
                                 
                         if not tickets and not calls_agente:
                             st.caption("Sem atividades no período.")
