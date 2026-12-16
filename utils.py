@@ -136,19 +136,24 @@ def make_api_request(method, url, json=None, params=None, max_retries=3):
     return None
 
 def send_slack_alert(message):
-    """Envia notificacao para o Slack se o webhook estiver configurado."""
+    """Envia notificacao para o Slack. Retorna True só se o Slack aceitou a mensagem."""
     webhook = st.secrets.get("SLACK_WEBHOOK")
-    
-    if not webhook:
-        print("❌ ERRO: Webhook do Slack nao encontrado nos secrets.") 
-        return
 
-    payload = {"text": message}
-    
+    if not webhook:
+        print("❌ ERRO: SLACK_WEBHOOK nao encontrado nos secrets.")
+        return False
+
     try:
-        requests.post(webhook, json=payload)
+        resp = requests.post(webhook, json={"text": message}, timeout=10)
     except Exception as e:
-        print(f"Erro ao enviar alerta Slack: {e}")
+        print(f"❌ Erro de conexao ao enviar alerta Slack: {e}")
+        return False
+
+    if resp.status_code != 200:
+        # Ex.: 404 "no_service" = webhook apagado/trocado; 403 = sem acesso ao canal
+        print(f"❌ Slack recusou o alerta: HTTP {resp.status_code} - {resp.text[:100]}")
+        return False
+    return True
 
 # ==========================================
 # FUNÇÕES DE BANCO DE DADOS (MONGO)
