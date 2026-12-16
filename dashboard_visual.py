@@ -11,7 +11,7 @@ from utils import check_password, make_api_request, send_slack_alert
 from agentes import carregar_agentes
 from baldussi import (
     buscar_historico, buscar_chamadas_online,
-    estatisticas_historico, em_ligacao_agora,
+    estatisticas_historico, estatisticas_saida, em_ligacao_agora,
 )
 
 st.set_page_config(page_title="Monitor Operacional", page_icon="🚀", layout="wide")
@@ -196,8 +196,10 @@ def get_baldussi_stats(ts_inicio):
     """Ligações recebidas e atendidas por agente, com link de gravação (histórico da Baldussi)."""
     chamadas, completo = buscar_historico(ts_inicio)
     stats, total, detalhes = estatisticas_historico(chamadas, RAMAL_PARA_INTERCOM, ts_inicio)
+    s_ok, s_tent, s_total, s_det = estatisticas_saida(chamadas, RAMAL_PARA_INTERCOM, ts_inicio)
     incompleto = not completo
-    return stats, total, detalhes, incompleto
+    saida = {"atendidas": s_ok, "tentativas": s_tent, "total": s_total, "detalhes": s_det}
+    return stats, total, detalhes, incompleto, saida
 
 @st.cache_data(ttl=30, show_spinner=False)
 def get_baldussi_status():
@@ -268,7 +270,7 @@ def atualizar_painel():
     ids_time = list(ids_time_set)
     ultimas = sorted(ultimas_temp, key=lambda x: x['created_at'], reverse=True)[:10]
 
-    stats_ligacoes, total_atendidas, detalhes_calls, historico_incompleto = get_baldussi_stats(ts_inicio)
+    stats_ligacoes, total_atendidas, detalhes_calls, historico_incompleto, saida = get_baldussi_stats(ts_inicio)
     em_ligacao = get_baldussi_status()
 
     online = 0
@@ -314,6 +316,7 @@ def atualizar_painel():
             "Agente": info['name'],
             "Abertos": f"{abertos} {alerta}",
             "📞 Ligações": ligacoes, 
+            "📤 Discadas": f"{saida['atendidas'].get(sid, 0)}/{saida['tentativas'].get(sid, 0)}",
             "Volume Período": stats_periodo.get(sid, 0),
             "Recente (30m)": f"{volume_recente} {raio}",
             "Pausados": pausados
@@ -382,7 +385,7 @@ def atualizar_painel():
     c1.metric("Fila de Espera", len(fila), "Aguardando", delta_color="inverse")
     c2.metric(texto_volume, f"{vol_periodo} / {vol_rec}")
     
-    c3.metric("📞 Ligações (Atendidas)", f"{total_atendidas}")
+    c3.metric("📞 Ligações (Atendidas)", f"{total_atendidas}", f"📤 {saida['total']} discadas", delta_color="off")
     
     c4.metric("Online Intercom", online, f"Meta: {META_AGENTES}")
     
@@ -446,8 +449,8 @@ def atualizar_painel():
                 nome = admins.get(sid, {}).get('name', 'Desconhecido')
                 tickets = detalhes_agente.get(sid, [])
                 
-                qtd_calls = stats_ligacoes.get(sid, 0)
-                calls_agente = detalhes_calls.get(sid, []) 
+                qtd_calls = f"{stats_ligacoes.get(sid, 0)} rec. + {saida['atendidas'].get(sid, 0)} disc."
+                calls_agente = detalhes_calls.get(sid, []) + saida["detalhes"].get(sid, [])
                 
                 with cols[i % 3]:
                     with st.expander(f"{nome} (T: {len(tickets)} | C: {qtd_calls})"):
@@ -468,7 +471,8 @@ def atualizar_painel():
                             for c in calls_sorted:
                                 hora = datetime.fromtimestamp(c['started_at'], tz=FUSO_BR).strftime('%H:%M')
                                 col_info, col_link = st.columns([3, 2])
-                                col_info.markdown(f"🎧 **{hora}** · {c.get('number', '')}")
+                                icone = "📤" if c.get("tipo") == "saida" else "📥"
+                                col_info.markdown(f"{icone} **{hora}** · {c.get('number', '')}")
                                 # Link escondido num botão: ao abrir, a caixa tem o ícone de copiar
                                 with col_link.popover("🔗 Link"):
                                     st.code(c['link'], language=None, wrap_lines=False)
@@ -539,10 +543,9 @@ def atualizar_painel():
         **📞 Baldussi (Telefonia)**
         * 📞 **Em ligação (mm:ss):** Falando agora, com o tempo da ligação.
         * ⚪ **Sem ligação:** Nenhuma ligação em andamento.
-        * **📞 Ligações:** Ligações recebidas e atendidas no período (não conta saída nem abandono na URA).
+        * **📞 Ligações:** Ligações recebidas e atendidas no período (não conta abandono na URA).
+        * **📤 Discadas:** Ligações que o agente fez, no formato atendidas/tentativas (ex.: 3/5). Não conta ligação interna entre ramais.
         * Numa transferência, a ligação aparece em quem a iniciou; quem recebeu aparece só no histórico.
         """)
 
 atualizar_painel()
-
-
