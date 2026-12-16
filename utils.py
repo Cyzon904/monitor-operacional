@@ -34,7 +34,15 @@ def check_password():
 
     def password_entered():
         senha_digitada = st.session_state.get("password", "")
-        
+
+        # O Streamlit pode chamar esta função de novo logo após o login, já com o campo
+        # apagado. Sem esta trava, a 2ª chamada marcava "senha incorreta" mesmo com a
+        # senha certa (o cookie já tinha sido gravado, por isso o F5 entrava).
+        if not senha_digitada:
+            return
+        if st.session_state.get("password_correct", False):
+            return
+
         if senha_digitada == senha_correta:
             st.session_state["password_correct"] = True
             st.session_state["logout_requested"] = False 
