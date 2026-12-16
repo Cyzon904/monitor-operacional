@@ -356,18 +356,24 @@ def atualizar_painel():
         except:
             pass 
 
+    def _gravar_controle(valor):
+        try:
+            with open(ARQUIVO_CONTROLE, "w") as f:
+                json.dump({"timestamp": valor}, f)
+        except Exception as e:
+            print(f"Erro ao salvar arquivo de controle: {e}")
+
     if msg_alerta and (agora - ultimo_envio_geral > TEMPO_RESFRIAMENTO):
         texto_final = "*🚨 Alerta Monitor Suporte*\n" + "\n".join(msg_alerta)
 
+        # Reserva o horário ANTES de enviar: com várias abas abertas, só a primeira envia
+        _gravar_controle(agora)
+
         if send_slack_alert(texto_final):
-            # Só começa o intervalo de 10 min se o Slack realmente recebeu
-            try:
-                with open(ARQUIVO_CONTROLE, "w") as f:
-                    json.dump({"timestamp": agora}, f)
-            except Exception as e:
-                print(f"Erro ao salvar arquivo de controle: {e}")
             st.toast("🔔 Alerta enviado para o Slack!", icon="📨")
         else:
+            # Falhou: devolve o horário anterior para tentar de novo no próximo ciclo
+            _gravar_controle(ultimo_envio_geral)
             st.toast("⚠️ Não consegui enviar o alerta ao Slack (veja os logs do app).", icon="⚠️")
 
     # --- NOVO: Mudamos para 6 colunas para caber a nova métrica ---
@@ -538,10 +544,5 @@ def atualizar_painel():
         """)
 
 atualizar_painel()
-
-
-
-
-
 
 
