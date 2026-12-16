@@ -91,11 +91,52 @@ def estatisticas_historico(chamadas, ramal_para_intercom, ts_inicio):
             "started_at": ts,
             "link": links[0] if links else "",
             "number": numero_externo(c.get("origem")) or "Desconhecido",
+            "tipo": "entrada",
         }
         for iid in ids:
             stats[iid] = stats.get(iid, 0) + 1
             detalhes.setdefault(iid, []).append(dict(item))
     return stats, total, detalhes
+
+
+def estatisticas_saida(chamadas, ramal_para_intercom, ts_inicio):
+    """Ligações que o agente discou (origem = ramal da equipe).
+
+    Conta como discada: chamada para número externo, ou chamada externa que o agente
+    transferiu (TRANSF no percurso). Ramal para ramal sem transferência (interna) fica de fora.
+    Retorna (atendidas_por_agente, tentativas_por_agente, total_atendidas, detalhes_por_agente),
+    "atendida" = sip_code 200.
+    """
+    atendidas, tentativas, detalhes, vistos, total = {}, {}, {}, set(), 0
+    for c in chamadas:
+        cid = str(c.get("chamada_id", ""))
+        if cid in vistos:
+            continue
+        ts = ts_da_data(c.get("data"))
+        if ts is None or ts < ts_inicio:
+            continue
+        iid = ramal_para_intercom.get(str(c.get("origem", "")).strip().lower())
+        if not iid:
+            continue
+        destino = str(c.get("destino", "")).strip()
+        etapas = [e.strip() for e in str(c.get("recursos", "")).split("->")]
+        externo = destino not in ("", "-") and not RE_RAMAL.match(destino)
+        if not (externo or "TRANSF" in etapas):
+            continue
+
+        vistos.add(cid)
+        tentativas[iid] = tentativas.get(iid, 0) + 1
+        if str(c.get("sip_code", "")) != "200":
+            continue
+        atendidas[iid] = atendidas.get(iid, 0) + 1
+        total += 1
+        links = c.get("link_gravacao") or []
+        detalhes.setdefault(iid, []).append({
+            "id": cid, "started_at": ts, "tipo": "saida",
+            "link": links[0] if links else "",
+            "number": destino if externo else f"transferida ({destino})",
+        })
+    return atendidas, tentativas, total, detalhes
 
 
 def em_ligacao_agora(chamadas_online, ramal_para_intercom):
